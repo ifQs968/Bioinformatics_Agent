@@ -28,11 +28,19 @@ export function completionsUrl(baseUrl) {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new ChatError("接口地址需要以 http:// 或 https:// 开头。", { code: "BAD_URL" });
   }
-  url.pathname = url.pathname.replace(/\/+$/, "");
-  if (!url.pathname.endsWith("/chat/completions")) {
-    url.pathname = `${url.pathname}/chat/completions`;
-  }
+  let path = url.pathname.replace(/\/+$/, "");
+  path = path.replace(/(?:\/v1)+(?=\/|$)/g, "/v1");
+  path = path.replace(/(?:\/chat\/completions)+$/g, "");
+  path = `${path}/chat/completions`.replace(/\/{2,}/g, "/");
+  url.pathname = path.startsWith("/") ? path : `/${path}`;
   return url.toString();
+}
+
+export function normalizeApiKey(value) {
+  let apiKey = String(value || "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  apiKey = apiKey.replace(/^['"]+|['"]+$/g, "").trim();
+  apiKey = apiKey.replace(/^(?:bearer\s+)+/i, "").trim();
+  return apiKey;
 }
 
 function oneLine(value, max) {
@@ -154,14 +162,129 @@ function scrub(detail, apiKey) {
   return text;
 }
 
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+function readableDetail(detail) {
+  const text = String(detail || "").replace(/\s+/g, " ").trim();
+  if (!text || /<!doctype|<html\b|<head\b|<body\b/i.test(text)) return "";
+  return text.slice(0, 160);
+}
+
+const KEY_RE =
+  /incorrect api key|invalid api key|invalid_api_key|invalid token|invalid bearer|api key provided|unauthorized|密钥无效|无效的令牌|令牌无效|authentication/i;
+const MODEL_RE =
+  /(model|模型).{0,48}(not found|does not exist|not exist|unsupported|not support|no access|permission|denied|invalid|unknown|无权|无权限|不支持|不存在)|unknown model|model_not_found|该模型|无可用模型|无权(?:限)?使用模型|模型无权|不支持的模型/i;
+const REGION_RE =
+  /unsupported_country|country, region|territory not supported|not available in your (country|region)|地区|地域/i;
+
+export function explainApiFailure({ status, detail, model, url }) {
+  const clean = readableDetail(detail);
+  const host = hostOf(url);
+  const hostHint = host ? `这次请求发往 ${host}。` : "";
+  const modelName = oneLine(model, 80) || "未填写";
+  const blob = `${status || ""} ${clean}`;
+  const note = clean ? `接口说明：${clean}` : "";
+
+  if (status === 401 || (KEY_RE.test(blob) && status !== 403 && !MODEL_RE.test(blob))) {
+    return {
+      code: "AUTH",
+      message: [`密钥被接口拒绝（${status || "认证失败"}）。`, hostHint, "请确认这把密钥属于当前的接口地址。", note]
+        .filter(Boolean)
+        .join(""),
+    };
+  }
+  if (MODEL_RE.test(blob)) {
+    return {
+      code: "MODEL",
+      message: [
+        `接口不接受当前模型「${modelName}」。密钥可以不改，请在设置里换成该接口支持的模型名称。`,
+        hostHint,
+        note,
+      ]
+        .filter(Boolean)
+        .join(""),
+    };
+  }
+  if (status === 403 && KEY_RE.test(blob)) {
+    return {
+      code: "AUTH",
+      message: [`密钥被接口拒绝（403）。`, hostHint, "请确认这把密钥属于当前的接口地址。", note]
+        .filter(Boolean)
+        .join(""),
+    };
+  }
+  if (status === 403 && REGION_RE.test(blob)) {
+    return {
+      code: "ENDPOINT",
+      message: [
+        "接口拒绝了当前网络所在地区（403），不是密钥无效。",
+        hostHint,
+        "若这是 OpenAI 官方地址，请改成你能访问的兼容接口，并改用那个接口支持的模型。",
+        note,
+      ]
+        .filter(Boolean)
+        .join(""),
+    };
+  }
+  if (status === 403) {
+    return {
+      code: "ENDPOINT",
+      message: [
+        "接口拒绝了这次请求（403），通常不是密钥写错。",
+        hostHint,
+        `请检查模型「${modelName}」是否被该接口允许，以及接口地址是否和这把密钥是同一家服务。`,
+        note,
+      ]
+        .filter(Boolean)
+        .join(""),
+    };
+  }
+  if (status === 404) {
+    return {
+      code: "ENDPOINT",
+      message: [
+        "找不到接口（404）。",
+        hostHint,
+        "接口地址一般只写到 /v1，例如 https://api.openai.com/v1 ，不要重复写 /v1 或 /chat/completions。",
+        note,
+      ]
+        .filter(Boolean)
+        .join(""),
+    };
+  }
+  if (status === 429) {
+    return { code: "RATE", message: "请求过于频繁，请稍后再试。" };
+  }
+  if (status === 400 && /model|模型/i.test(clean)) {
+    return {
+      code: "MODEL",
+      message: [`请求被拒绝（400）。请检查模型「${modelName}」是否填写正确。`, hostHint, note]
+        .filter(Boolean)
+        .join(""),
+    };
+  }
+  return {
+    code: "HTTP",
+    message: [`API 请求失败（${status}）。`, hostHint, note].filter(Boolean).join(""),
+  };
+}
+
 async function errorDetail(response, apiKey) {
   try {
     const raw = await response.text();
     if (!raw) return "";
     try {
       const data = JSON.parse(raw);
-      const message = data?.error?.message || data?.message || "";
-      if (message) return scrub(message, apiKey);
+      const parts = [data?.error?.message, data?.error?.code, data?.error?.type, data?.message].filter(
+        (part) => typeof part === "string" && part.trim(),
+      );
+      if (parts.length) return scrub(parts.join(" "), apiKey);
     } catch {
       /* 不是 JSON 时退回纯文本。 */
     }
@@ -276,7 +399,8 @@ async function readSuccess(response, onDelta, signal) {
 }
 
 async function requestOnce({ url, apiKey, model, messages, stream, signal, onDelta }) {
-  if (!apiKey) {
+  const key = normalizeApiKey(apiKey);
+  if (!key) {
     throw new ChatError("请先在设置中填写 API 密钥。", { code: "MISSING_KEY" });
   }
   let response;
@@ -289,7 +413,7 @@ async function requestOnce({ url, apiKey, model, messages, stream, signal, onDel
       headers: {
         "Content-Type": "application/json",
         Accept: stream ? "text/event-stream, application/json" : "application/json",
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({ model, messages, stream }),
     });
@@ -298,26 +422,15 @@ async function requestOnce({ url, apiKey, model, messages, stream, signal, onDel
     throw new ChatError("无法连接接口。请检查接口地址和网络。", { code: "NETWORK" });
   }
 
-  if (response.status === 401 || response.status === 403) {
-    const detail = await errorDetail(response, apiKey);
-    const extra = detail ? ` ${detail}` : "";
-    throw new ChatError(
-      `API 密钥无效或没有权限（${response.status}）。请在设置中检查密钥。${extra}`.trim(),
-      { code: "AUTH" },
-    );
-  }
-  if (response.status === 429) {
-    throw new ChatError("请求过于频繁，请稍后再试。", { code: "RATE" });
-  }
   if (!response.ok) {
-    const detail = await errorDetail(response, apiKey);
-    const suffix = detail ? ` ${detail}` : "";
-    throw new ChatError(`API 请求失败（${response.status}）。${suffix}`.trim(), { code: "HTTP" });
+    const detail = await errorDetail(response, key);
+    const failure = explainApiFailure({ status: response.status, detail, model, url });
+    throw new ChatError(failure.message, { code: failure.code });
   }
   return readSuccess(response, onDelta, signal);
 }
 
-const FALLBACK_CODES = new Set(["HTTP", "NETWORK", "EMPTY", "STREAM"]);
+const FALLBACK_CODES = new Set(["HTTP", "NETWORK", "EMPTY", "STREAM", "MODEL", "ENDPOINT"]);
 
 export async function completeWithFallback(options) {
   try {
@@ -329,7 +442,10 @@ export async function completeWithFallback(options) {
     try {
       return await requestOnce({ ...options, stream: false });
     } catch (fallbackError) {
-      if (fallbackError instanceof ChatError && (fallbackError.code === "ABORTED" || fallbackError.code === "TIMEOUT")) {
+      if (
+        fallbackError instanceof ChatError &&
+        ["ABORTED", "TIMEOUT", "AUTH", "MODEL", "ENDPOINT", "RATE"].includes(fallbackError.code)
+      ) {
         throw fallbackError;
       }
       const message = fallbackError instanceof Error ? fallbackError.message : "请求失败。";

@@ -1,4 +1,4 @@
-import { DEFAULT_BASE_URL, DEFAULT_MODEL, completionsUrl } from "./lib/chat.js";
+import { DEFAULT_BASE_URL, DEFAULT_MODEL, completionsUrl, normalizeApiKey } from "./lib/chat.js";
 import { loadSettings, saveSettings } from "./lib/settings.js";
 
 const form = document.querySelector("#settings");
@@ -32,8 +32,7 @@ toggle.addEventListener("click", () => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  let apiKey = apiKeyInput.value.trim();
-  if (/^bearer\s+/i.test(apiKey)) apiKey = apiKey.replace(/^bearer\s+/i, "").trim();
+  const apiKey = normalizeApiKey(apiKeyInput.value);
   if (/\s/.test(apiKey)) {
     setStatus("密钥里不能包含空格。", "bad");
     return;

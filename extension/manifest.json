@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "页面助手",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "在侧边栏阅读当前网页，并向大模型提问或总结本页。",
   "minimum_chrome_version": "116",
   "permissions": ["sidePanel", "storage", "activeTab", "scripting"],
