@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>页面助手</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="icons/icon32.png" width="32" height="32" alt="" />
+        <div class="titles">
+          <h1>页面助手</h1>
+          <p id="page-status">正在读取当前标签页…</p>
+        </div>
+      </div>
+      <button id="open-settings" type="button">设置</button>
+    </header>
+    <div id="messages" class="messages" role="log" aria-live="polite"></div>
+    <footer>
+      <p id="banner" class="banner" hidden></p>
+      <div class="toolbar">
+        <button id="summarize" type="button">总结本页</button>
+        <span class="hint">Enter 发送，Shift+Enter 换行</span>
+      </div>
+      <form id="composer">
+        <label class="sr-only" for="input">问题</label>
+        <textarea id="input" rows="3" maxlength="4000" placeholder="就当前页面提问…"></textarea>
+        <div class="send-row">
+          <button id="stop" type="button" hidden>停止</button>
+          <button id="send" type="submit">发送</button>
+        </div>
+      </form>
+    </footer>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

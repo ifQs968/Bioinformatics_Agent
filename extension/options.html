@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>页面助手设置</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="icons/icon48.png" width="48" height="48" alt="" />
+        <div>
+          <h1>页面助手设置</h1>
+          <p>密钥只保存在这台浏览器里。</p>
+        </div>
+      </header>
+      <form id="settings">
+        <label>
+          <span>API 密钥</span>
+          <span class="field">
+            <input id="apiKey" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴密钥，不要带 Bearer" />
+            <button id="toggle-key" type="button">显示</button>
+          </span>
+        </label>
+        <label>
+          <span>接口地址</span>
+          <input id="baseUrl" name="baseUrl" type="url" spellcheck="false" value="https://api.openai.com/v1" required />
+        </label>
+        <label>
+          <span>模型</span>
+          <input id="model" name="model" type="text" spellcheck="false" value="gpt-4o-mini" required />
+        </label>
+        <p class="note">
+          密钥、接口地址和模型只写在浏览器的本地存储（chrome.storage.local）中，不会通过账号同步，也不会写进扩展文件。发起总结或提问时，密钥只会出现在发给你所填接口的 Authorization: Bearer 请求头里。网页的标题、网址和正文也会一并发给这个接口。
+        </p>
+        <div class="actions">
+          <button id="save" type="submit">保存</button>
+          <p id="status" role="status"></p>
+        </div>
+      </form>
+      <p id="version" class="version"></p>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>
